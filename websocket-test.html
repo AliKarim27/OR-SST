@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>WebSocket Connection Test</title>
+    <style>
+        body {
+            font-family: monospace;
+            padding: 20px;
+            background: #1e1e1e;
+            color: #d4d4d4;
+        }
+        .container {
+            max-width: 600px;
+            margin: 0 auto;
+        }
+        h1 {
+            color: #4ec9b0;
+        }
+        button {
+            background: #007acc;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            margin: 5px 0;
+        }
+        button:hover {
+            background: #005a9e;
+        }
+        button:disabled {
+            background: #666;
+            cursor: not-allowed;
+        }
+        .log {
+            background: #252526;
+            border: 1px solid #3e3e42;
+            border-radius: 4px;
+            padding: 10px;
+            margin: 10px 0;
+            min-height: 200px;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .log-entry {
+            padding: 2px 0;
+            border-bottom: 1px solid #3e3e42;
+        }
+        .log-entry:last-child {
+            border-bottom: none;
+        }
+        .time {
+            color: #858585;
+        }
+        .info {
+            color: #4ec9b0;
+        }
+        .success {
+            color: #6a9955;
+        }
+        .error {
+            color: #f48771;
+        }
+        .status {
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+            font-weight: bold;
+        }
+        .status.connected {
+            background: #1e5631;
+            color: #6a9955;
+        }
+        .status.disconnected {
+            background: #5a1e1e;
+            color: #f48771;
+        }
+        .status.waiting {
+            background: #3e3e22;
+            color: #d7ba7d;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>STT WebSocket Connection Tester</h1>
+        
+        <div>
+            <label>WebSocket URL:</label>
+            <input type="text" id="wsUrl" value="ws://localhost:8000/ws/stt/stream/" style="width: 100%; padding: 8px; margin: 5px 0;">
+        </div>
+
+        <div>
+            <button onclick="connect()">Connect</button>
+            <button onclick="disconnect()" id="disconnectBtn" disabled>Disconnect</button>
+            <button onclick="clearLog()">Clear Log</button>
+        </div>
+
+        <div id="status" class="status disconnected">Status: Disconnected</div>
+
+        <h3>Connection Log:</h3>
+        <div class="log" id="log"></div>
+
+        <h3>Send Test Message:</h3>
+        <div>
+            <input type="text" id="message" placeholder="Enter message" style="width: 100%; padding: 8px; margin: 5px 0;" value='{"type":"ping"}'>
+            <button onclick="sendMessage()">Send</button>
+        </div>
+    </div>
+
+    <script>
+        let ws = null;
+        const logDiv = document.getElementById('log');
+        const statusDiv = document.getElementById('status');
+        const wsUrlInput = document.getElementById('wsUrl');
+        const messageInput = document.getElementById('message');
+        const disconnectBtn = document.getElementById('disconnectBtn');
+
+        function log(message, type = 'info') {
+            const time = new Date().toLocaleTimeString();
+            const entry = document.createElement('div');
+            entry.className = `log-entry ${type}`;
+            entry.innerHTML = `<span class="time">[${time}]</span> ${message}`;
+            logDiv.appendChild(entry);
+            logDiv.scrollTop = logDiv.scrollHeight;
+            console.log(`[${time}] ${message}`);
+        }
+
+        function updateStatus(connected, message) {
+            statusDiv.textContent = `Status: ${message}`;
+            statusDiv.className = `status ${connected ? 'connected' : 'disconnected'}`;
+        }
+
+        function connect() {
+            const url = wsUrlInput.value;
+            log(`Attempting to connect to: ${url}`, 'info');
+            
+            try {
+                ws = new WebSocket(url);
+
+                ws.onopen = function(event) {
+                    log('WebSocket connection opened ✓', 'success');
+                    updateStatus(true, 'Connected');
+                    disconnectBtn.disabled = false;
+                    
+                    // Send start message
+                    const startMsg = {
+                        type: 'start',
+                        model_type: 'whisper-streaming',
+                        model_name: 'base',
+                        device: 'cpu',
+                        compute_type: 'int8'
+                    };
+                    log(`Sending start message: ${JSON.stringify(startMsg)}`, 'info');
+                    ws.send(JSON.stringify(startMsg));
+                };
+
+                ws.onmessage = function(event) {
+                    try {
+                        const data = JSON.parse(event.data);
+                        log(`Received message: ${JSON.stringify(data)}`, 'success');
+                    } catch(e) {
+                        log(`Received binary data (${event.data.length} bytes)`, 'info');
+                    }
+                };
+
+                ws.onerror = function(event) {
+                    log(`WebSocket error occurred ✗`, 'error');
+                    updateStatus(false, 'Error');
+                };
+
+                ws.onclose = function(event) {
+                    log(`WebSocket connection closed (code: ${event.code}, reason: ${event.reason})`, 'error');
+                    updateStatus(false, 'Disconnected');
+                    disconnectBtn.disabled = true;
+                };
+            } catch(e) {
+                log(`Connection failed: ${e.message}`, 'error');
+                updateStatus(false, 'Failed');
+            }
+        }
+
+        function disconnect() {
+            if (ws) {
+                log('Closing WebSocket connection...', 'info');
+                ws.close();
+            }
+        }
+
+        function sendMessage() {
+            if (!ws || ws.readyState !== WebSocket.OPEN) {
+                log('WebSocket is not connected', 'error');
+                return;
+            }
+            
+            const msg = messageInput.value;
+            try {
+                log(`Sending: ${msg}`, 'info');
+                ws.send(msg);
+            } catch(e) {
+                log(`Send failed: ${e.message}`, 'error');
+            }
+        }
+
+        function clearLog() {
+            logDiv.innerHTML = '';
+        }
+
+        // Allow Enter key to send message
+        messageInput.addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                sendMessage();
+            }
+        });
+
+        log('WebSocket Tester Ready. Click Connect to begin.', 'info');
+    </script>
+</body>
+</html>
