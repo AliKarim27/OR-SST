@@ -35,13 +35,12 @@ class SlotFillingExtractor(BaseNER):
             self.tokenizer = AutoTokenizer.from_pretrained(config.model_dir)
             self.logger.info("Tokenizer loaded successfully")
             
-            self.logger.info(f"Loading model from {config.model_dir} with memory optimization")
-            # Use low_cpu_mem_usage to reduce memory footprint during loading
+            self.logger.info(f"Loading model from {config.model_dir}")
             self.model = AutoModelForTokenClassification.from_pretrained(
                 config.model_dir,
-                low_cpu_mem_usage=True,  # Load weights progressively to reduce memory spikes
                 local_files_only=True     # Don't attempt to download, only use local files
             )
+            self.model.eval()
             self.logger.info("Model loaded successfully")
             
             self.logger.info(f"Creating pipeline with aggregation_strategy={config.aggregation_strategy}, device={config.device}")
